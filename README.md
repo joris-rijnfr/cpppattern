@@ -1,12 +1,14 @@
 # CPPPattern
 
-CPPPattern is a single-header C++17 library for defining and searching for regex-like patterns in sequences of arbitrary types. It allows you to describe a pattern and then find sequences in a container that match that pattern.
+CPPPattern is a single-header C++17-compatible library for defining and searching for regex-like patterns in sequences of arbitrary types.
+- **Works with any type, not just characters.** Search strings, arrays, event logs, or any other sequence of values. Patterns automatically deduce their element type from the values used to construct them.
+- **Familiar regex-like pattern building.** Combine individual values, sequences, and patterns using operations such as concatenation, alternatives, optional elements, and repetition.
+- **Find matches anywhere in a sequence.** Search for the first match, last match, all matches, or at a specific location in a sequence.
+- **No backtracking.** Matching is performed using a nondeterministic finite automaton (NFA), so it never needs to backtrack. Matching takes linear time with respect to the input length. This avoids the potentially exponential execution times associated with traditional backtracking-based regex engines.
+- **Compile-time pattern construction.** Pattern creation is `constexpr`, allowing the internal NFA to be constructed entirely at compile-time for constant patterns, with zero runtime overhead for pattern creation.
+- **Compile-time matching.** Most matching operations are also `constexpr`, so when both the pattern and input are known at compile-time, the entire search can be evaluated by the compiler.
 
-The library is not limited to text or characters. It works with an arbitrary type `V`. So you can use it to search for text in a string, but also to find a specific sequence of values in an array, detect sequences of events in an event log, or something completely else.
-
-The matcher is implemented as an [NFA](https://en.wikipedia.org/wiki/Nondeterministic_finite_automaton). This means that matching does not require backtracking. Searching for matches takes linear time with respect to the input length, avoiding explosive execution times that can occur with backtracking-based pattern matching.
-
-Pattern creation and most matching functions are implemented as `constexpr`. This allows the compiler to construct the internal NFA at compile-time for constant patterns, resulting in zero runtime overhead for pattern creation. If the input is also constant, the compiler can even evaluate the complete matching operation at compile-time.
+**Usage**: Download the [latest release](https://github.com/joris-rijnfr/cpppattern/releases) of `cpppattern.hpp` and include it in your project.
 
 
 
@@ -41,8 +43,7 @@ for(const auto& result : results) {
 // Match of length 11: Hello World
 ```
 
-
-The same way of building patterns works with other types without any change:
+The same pattern-building interface works with other types, without any changes:
 
 ```cpp
 // In this case, the arguments have bool as (inner) type.
@@ -87,13 +88,13 @@ if(result.matched) {
     - [`repeatOneOrMoreTimes`](#repeatoneormoretimes)
     - [`repeatNTimes`](#repeatntimes)
 - [Finding matches](#finding-matches)
+  - [Match result](#match-result)
   - [Function reference](#function-reference-1)
     - [`matchFirst`](#matchfirst)
     - [`matchLast`](#matchlast)
     - [`matchAll`](#matchall)
     - [`matchAt`](#matchat)
     - [`canHaveEmptyMatches`](#canhaveemptymatches)
-  - [Result](#result)
 
 
 
@@ -133,6 +134,7 @@ Unlike the other pattern functions, `literal` does not interpret a matcher or ar
 
 For example, `Pattern::literal(42)` matches only the sequence `[42]`.
 
+---
 
 #### `where`
 
@@ -146,6 +148,7 @@ The predicate argument must be a function that takes in an element and returns t
 
 For example, `Pattern::where(+[](int x) { return x > 100; })` matches only the sequence `[x]`, where `x` is greater than 100.
 
+---
 
 #### `concat`
 
@@ -159,6 +162,7 @@ Each argument must match immediately after the previous argument. A successful m
 
 For example, `Pattern::concat(1, 2, 3)` matches only the sequence `[1, 2, 3]`.
 
+---
 
 #### `anyLongest`
 
@@ -172,6 +176,7 @@ The longest-match semantics of the matcher ensure that the longest match is foun
 
 For example, `Pattern::anyLongest(1, std::array{1, 2})` matches only the sequence `[1]` or `[1, 2]`. Preferably `[1, 2]` if possible because it is the longest match.
 
+---
 
 #### `optional`
 
@@ -185,6 +190,7 @@ A successful match can consist of either the match of the argument or an empty s
 
 For example, `Pattern::optional(42)` matches only the sequence `[]` or `[42]`. Preferably `[42]` if possible because it is the longest match.
 
+---
 
 #### `repeatZeroOrMoreTimes`
 
@@ -198,6 +204,7 @@ The matcher returns the longest valid match, consisting of as many consecutive r
 
 For example, `Pattern::repeatZeroOrMoreTimes(42)` matches `[]`, `[42]`, `[42, 42]`, `[42, 42, 42]`, etc.
 
+---
 
 #### `repeatOneOrMoreTimes`
 
@@ -211,6 +218,7 @@ The matcher returns the longest valid match, consisting of as many consecutive r
 
 For example, `Pattern::repeatOneOrMoreTimes(42)` matches `[42]`, `[42, 42]`, `[42, 42, 42]`, `[42, 42, 42, 42]` etc.
 
+---
 
 #### `repeatNTimes`
 
@@ -244,77 +252,7 @@ Each search function comes in two overloads:
 
 
 
-### Function reference
-
-#### `matchFirst`
-
-```cpp
-constexpr Result<Iterator> matchFirst(const T& input)
-constexpr Result<Iterator> matchFirst(Iterator begin, Iterator end)
-```
-
-Finds the match with the earliest starting position in the given input.
-
-The matcher searches the input from beginning and returns the longest match at the earliest starting position where a match is possible.
-
-If no match is found, the returned result has `matched == false`.
-
-
-#### `matchLast`
-
-```cpp
-constexpr Result<Iterator> matchLast(const T& input)
-constexpr Result<Iterator> matchLast(Iterator begin, Iterator end)
-```
-
-Finds the match with the latest starting position in the given input.
-
-The matcher searches for the latest starting position at which a match is possible and returns the longest match at that position. The input must support bidirectional iterators.
-
-If no match is found, the returned result has `matched == false`.
-
-
-#### `matchAll`
-
-```cpp
-std::vector<Result<Iterator>> matchAll(const T& input)
-std::vector<Result<Iterator>> matchAll(Iterator begin, Iterator end)
-```
-
-Finds all matches in the given input.
-
-For every starting position, it tries to find a match. Consequently, matches with nearby starting positions and of sufficient length may have partially overlapping results. The returned vector only contains matches found. Every result in the vector has `matched == true`.
-
-If no matches are found, the returned vector is empty.
-
-
-#### `matchAt`
-
-```cpp
-constexpr Result<Iterator> matchAt(const T& input, size_t index)
-constexpr Result<Iterator> matchAt(Iterator begin, Iterator end)
-```
-
-Finds a match at the given position in the input.
-
-The iterator overload treats `begin` as the starting position and searches up to `end`. The container overload uses `index` as the starting position within the input.
-
-If a match is possible at that position, the longest valid match is returned. Otherwise, the returned result has `matched == false`.
-
-
-#### `canHaveEmptyMatches`
-
-```cpp
-constexpr bool canHaveEmptyMatches()
-```
-
-Determines whether the matcher can match an empty sequence.
-
-Returns `true` if the matcher can produce a successful match with a length of 0, and `false` otherwise.
-
-
-
-### Result
+### Match result
 
 All matching functions that return a single match return a `Pattern::Result<Iterator>` object. The `matchAll` function returns `std::vector<Pattern::Result<Iterator>>`.
 
@@ -337,3 +275,77 @@ When no match is found, `matched` is false and `matchStart` points to the end of
 > size_t index = std::distance(std::begin(input), result.matchStart);
 > ```
 > The complexity is constant for random access iterators like arrays or vectors. However, for containers like linked lists, this takes linear time and an index might not even be as useful.
+
+
+
+### Function reference
+
+#### `matchFirst`
+
+```cpp
+constexpr Result<Iterator> matchFirst(const T& input)
+constexpr Result<Iterator> matchFirst(Iterator begin, Iterator end)
+```
+
+Finds the match with the earliest starting position in the given input.
+
+The matcher searches the input from beginning and returns the longest match at the earliest starting position where a match is possible.
+
+If no match is found, the returned result has `matched == false`.
+
+---
+
+#### `matchLast`
+
+```cpp
+constexpr Result<Iterator> matchLast(const T& input)
+constexpr Result<Iterator> matchLast(Iterator begin, Iterator end)
+```
+
+Finds the match with the latest starting position in the given input.
+
+The matcher searches for the latest starting position at which a match is possible and returns the longest match at that position. The input must support bidirectional iterators.
+
+If no match is found, the returned result has `matched == false`.
+
+---
+
+#### `matchAll`
+
+```cpp
+std::vector<Result<Iterator>> matchAll(const T& input)
+std::vector<Result<Iterator>> matchAll(Iterator begin, Iterator end)
+```
+
+Finds all matches in the given input.
+
+For every starting position, it tries to find a match. Consequently, matches with nearby starting positions and of sufficient length may have partially overlapping results. The returned vector only contains matches found. Every result in the vector has `matched == true`.
+
+If no matches are found, the returned vector is empty.
+
+---
+
+#### `matchAt`
+
+```cpp
+constexpr Result<Iterator> matchAt(const T& input, size_t index)
+constexpr Result<Iterator> matchAt(Iterator begin, Iterator end)
+```
+
+Finds a match at the given position in the input.
+
+The iterator overload treats `begin` as the starting position and searches up to `end`. The container overload uses `index` as the starting position within the input.
+
+If a match is possible at that position, the longest valid match is returned. Otherwise, the returned result has `matched == false`.
+
+---
+
+#### `canHaveEmptyMatches`
+
+```cpp
+constexpr bool canHaveEmptyMatches()
+```
+
+Determines whether the matcher can match an empty sequence.
+
+Returns `true` if the matcher can produce a successful match with a length of 0, and `false` otherwise.
