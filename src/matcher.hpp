@@ -183,7 +183,11 @@ public:
         for(StateIndex i = 0; i < size; i++) {
             State state = states[i];
             if(state.literalTarget != NO_STATE) {
-                std::cout << "    " << i << " -> " << state.literalTarget << " [label=\"'" << state.literal << "'\"];\n";
+                if(state.literalTestType == LiteralTestType::VALUE) {
+                    std::cout << "    " << i << " -> " << state.literalTarget << " [label=\"'" << state.literalTest.value << "'\"];\n";
+                } else {
+                    std::cout << "    " << i << " -> " << state.literalTarget << " [label=\"<predicate>\"];\n";
+                }
             }
             for(EpsilonSize j = 0; j < state.epsilonSize; j++) {
                 std::cout << "    " << i << " -> " << state.epsilon[j] << " [arrowhead=\"onormal\"];\n";
@@ -191,6 +195,8 @@ public:
         }
         std::cout << "    " << size << " [label=\"ACCEPT\", shape=circle];\n";
         std::cout << "}\n\n";
+        std::cout << "LiteralTestType enum size:          " << sizeof(LiteralTestType) << " bytes\n";
+        std::cout << "LiteralTest union size:             " << sizeof(LiteralTest<V>) << " bytes\n";
         std::cout << "State struct size:                  " << sizeof(State<V>) << " bytes\n";
         std::cout << "States array size:                  " << sizeof(states) << " bytes\n";
         std::cout << "Number of states:                   " << size << "\n";
@@ -255,13 +261,29 @@ private:
 
 
     constexpr bool followAllTransitions(StateIndex index, V literal, std::array<bool, Capacity + 1>& nextStates) const {
-        State state = states[index];
-        if(state.literalTarget == NO_STATE || state.literal != literal) {
+        if(State state = states[index]; passesLiteralTest(state, literal)) {
+            followEmptyTransitions(state.literalTarget, nextStates);
+            nextStates[state.literalTarget] = true;
+            return true;
+        }
+        return false;
+    }
+
+
+    constexpr bool passesLiteralTest(const State<V>& state, V literal) const {
+        if(state.literalTarget == NO_STATE) {
             return false;
         }
-        followEmptyTransitions(state.literalTarget, nextStates);
-        nextStates[state.literalTarget] = true;
-        return true;
+        switch (state.literalTestType) {
+            case Pattern::LiteralTestType::PREDICATE:
+                return state.literalTest.predicate != nullptr && state.literalTest.predicate(literal);
+            case Pattern::LiteralTestType::PREDICATE_CONST_REF:
+                return state.literalTest.predicateConstRef != nullptr && state.literalTest.predicateConstRef(literal);
+            case Pattern::LiteralTestType::VALUE:
+                return state.literalTest.value == literal;
+            default:
+                return false;
+        }
     }
 
 

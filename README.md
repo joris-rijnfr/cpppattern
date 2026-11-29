@@ -79,6 +79,7 @@ if(result.matched) {
   - [Longest-match semantics](#longest-match-semantics)
   - [Function reference](#function-reference)
     - [`literal`](#literal)
+    - [`where`](#where)
     - [`concat`](#concat)
     - [`anyLongest`](#anylongest)
     - [`optional`](#optional)
@@ -100,12 +101,12 @@ if(result.matched) {
 
 All pattern functions are static member functions of the `Pattern` class. They return a `Pattern::Matcher<V, N>` object, which you rarely need to spell out. Use `auto` and the type is deduced from your arguments.
 
-Every function takes "pattern-like" arguments, and each argument can take one of three forms:
+Almost every function takes "pattern-like" arguments, and each argument can take one of three forms:
 - a **matcher** (the result of another pattern function): used as a pattern
 - an **array** (`std::array` or a C-style array): its elements are concatenated into a sequence and used as a pattern
 - a **single value**: interpreted as a one-element pattern.
 
-The exception is `Pattern::literal`, which takes a single value and always treats it as a literal element. A matcher or array is not interpreted as pattern.
+Exceptions are `Pattern::literal` and `Pattern::where`. `Pattern::literal` takes a single value and always treats it as a literal element. A matcher or array is not interpreted as pattern.
 
 
 
@@ -131,6 +132,19 @@ Creates a matcher that matches any single element that is equal to `value`.
 Unlike the other pattern functions, `literal` does not interpret a matcher or array argument as a pattern. Its argument is always treated as a literal value. For example, if an array or matcher is passed to `literal`, the matcher will look for elements that are themselves equal to that array or matcher.
 
 For example, `Pattern::literal(42)` matches only the sequence `[42]`.
+
+
+#### `where`
+
+```cpp
+constexpr auto Pattern::where(predicate)
+```
+
+Creates a matcher that matches the elements that pass the test.
+
+The predicate argument must be a function that takes in an element and returns true if it should match, false otherwise. If the predicate is a lambda function, then its capture list must be empty. You can use any function with the signature `bool(V)` or `bool(const V&)`.
+
+For example, `Pattern::where(+[](int x) { return x > 100; })` matches only the sequence `[x]`, where `x` is greater than 100.
 
 
 #### `concat`

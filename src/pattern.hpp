@@ -38,7 +38,45 @@ public:
     template <typename V>
     static constexpr auto literal(const V value) {
         Matcher<V, 1> matcher;
-        matcher.pushState({ value, 1 });
+        matcher.pushState(State(value, 1));
+        return matcher;
+    }
+
+
+    template <typename V>
+    using Predicate = bool(*)(V);
+    /**
+     * @brief Creates a matcher that matches the elements that pass the test.
+     *
+     * The predicate must be a function pointer with the signature `bool(V)`.
+     * If the predicate is a lambda function, then its capture list must be empty.
+     *
+     * @param predicate A function that takes an element and returns true if it should match.
+     * @return A matcher that matches the elements that pass the test.
+     */
+    template <typename V>
+    static constexpr auto where(Predicate<V> predicate) {
+        Matcher<V, 1> matcher;
+        matcher.pushState(State(predicate, 1));
+        return matcher;
+    }
+
+
+    template <typename V>
+    using PredicateConstRef = bool(*)(const V&);
+    /**
+     * @brief Creates a matcher that matches the elements that pass the test.
+     *
+     * The predicate must be a function pointer with the signature `bool(const V&)`.
+     * If the predicate is a lambda function, then its capture list must be empty.
+     *
+     * @param predicate A function that takes an element and returns true if it should match.
+     * @return A matcher that matches the elements that pass the test.
+     */
+    template <typename V>
+    static constexpr auto where(PredicateConstRef<V> predicate) {
+        Matcher<V, 1> matcher;
+        matcher.pushState(State(predicate, 1));
         return matcher;
     }
 
@@ -75,7 +113,7 @@ public:
     static constexpr auto concat(const std::array<V, N>& param, const T&... rest) {
         Matcher<V, N> matcher;
         for(StateIndex i = 0; i < N; i++) {
-            matcher.pushState({ param[i], i + 1 });
+            matcher.pushState(State(param[i], i + 1));
         }
         return concat(matcher, rest...);
     }
@@ -194,7 +232,7 @@ public:
     static constexpr auto optional(const Matcher<V, N>& matcher) {
         Matcher<V, N + 1> newMatcher(matcher);
         if(!newMatcher.canHaveEmptyMatches() && !newMatcher.tryAddEpsilon(0, newMatcher.size)) {
-            newMatcher.insertState(0, { {}, NO_STATE, 2, {1, newMatcher.size + 1} });
+            newMatcher.insertState(0, EpsilonState<V, 2>({1, newMatcher.size + 1}));
         }
         return newMatcher;
     }
@@ -247,10 +285,10 @@ public:
         Matcher<V, N + 2> newMatcher(matcher);
         bool shouldAddRepeatState = !newMatcher.hasEpsilonTransitionsToTargets(newMatcher.size - 1, {0, newMatcher.size});
         if(StateIndex repeatState = shouldAddRepeatState ? newMatcher.size : newMatcher.size - 1; !newMatcher.canHaveEmptyMatches() && !newMatcher.tryAddEpsilon(0, repeatState)) {
-            newMatcher.insertState(0, { {}, NO_STATE, 2, {1, repeatState + 1} });
+            newMatcher.insertState(0, EpsilonState<V, 2>({1, repeatState + 1}));
         }
         if(shouldAddRepeatState) {
-            newMatcher.pushState({ {}, NO_STATE, 2, {0, newMatcher.size + 1} });
+            newMatcher.pushState(EpsilonState<V, 2>({0, newMatcher.size + 1}));
         }
         return newMatcher;
     }
@@ -302,7 +340,7 @@ public:
     static constexpr auto repeatOneOrMoreTimes(const Matcher<V, N>& matcher) {
         Matcher<V, N + 1> newMatcher(matcher);
         if(!newMatcher.hasEpsilonTransitionsToTargets(newMatcher.size - 1, {0, newMatcher.size})) {
-            newMatcher.pushState({ {}, NO_STATE, 2, {0, newMatcher.size + 1} });
+            newMatcher.pushState(EpsilonState<V, 2>({0, newMatcher.size + 1}));
         }
         return newMatcher;
     }
@@ -348,7 +386,6 @@ public:
      * @brief Creates a matcher that matches the argument exactly `n` times.
      *
      * @tparam n The number of times to repeat the argument.
-     *
      * @param matcher The matcher to repeat.
      * @return A matcher that matches the argument exactly n times.
      */
@@ -366,7 +403,6 @@ public:
      * @brief Creates a matcher that matches the argument exactly `n` times.
      *
      * @tparam n The number of times to repeat the argument.
-     *
      * @param param An array whose elements will be concatenated.
      * @return A matcher that matches the argument exactly n times.
      */
@@ -380,7 +416,6 @@ public:
      * @brief Creates a matcher that matches the argument exactly `n` times.
      *
      * @tparam n The number of times to repeat the argument.
-     *
      * @param param An array whose elements will be concatenated.
      * @return A matcher that matches the argument exactly n times.
      */
@@ -394,7 +429,6 @@ public:
      * @brief Creates a matcher that matches the argument exactly `n` times.
      *
      * @tparam n The number of times to repeat the argument.
-     *
      * @param param The value to repeat.
      * @return A matcher that matches the argument exactly n times.
      */
@@ -410,12 +444,60 @@ private:
     inline static constexpr size_t MaxEpsilon = 2;
     using EpsilonSize = uint8_t;
 
+
+    enum class LiteralTestType : uint8_t {
+        PREDICATE,
+        PREDICATE_CONST_REF,
+        VALUE
+    };
+
+    template <typename V>
+    union LiteralTest {
+        LiteralTest() = default;
+        explicit constexpr LiteralTest(Predicate<V> predicate)
+            : predicate(predicate) { }
+        explicit constexpr LiteralTest(PredicateConstRef<V> predicate)
+            : predicateConstRef(predicate) { }
+        explicit constexpr LiteralTest(V value)
+            : value(value) { }
+
+        Predicate<V> predicate = nullptr;
+        PredicateConstRef<V> predicateConstRef;
+        V value;
+    };
+
     template <typename V>
     struct State {
-        V literal;
+        State() = default;
+
+        explicit constexpr State(Predicate<V> predicate, StateIndex literalTarget)
+            : literalTest(predicate), literalTarget(literalTarget), literalTestType(LiteralTestType::PREDICATE) { }
+        explicit constexpr State(PredicateConstRef<V> predicate, StateIndex literalTarget)
+            : literalTest(predicate), literalTarget(literalTarget), literalTestType(LiteralTestType::PREDICATE_CONST_REF) { }
+        explicit constexpr State(V value, StateIndex literalTarget)
+            : literalTest(value), literalTarget(literalTarget) { }
+
+        template <size_t N>
+        explicit constexpr State(const std::array<StateIndex, N>& transitions) {
+            for(EpsilonSize i = 0; i < N && i < MaxEpsilon; i++) {
+                if(transitions[i] == NO_STATE) {
+                    epsilonSize = i;
+                    return;
+                }
+                epsilon[i] = transitions[i];
+            }
+            if constexpr (N < MaxEpsilon) {
+                epsilonSize = N;
+            } else {
+                epsilonSize = MaxEpsilon;
+            }
+        }
+
+        LiteralTest<V> literalTest;
         StateIndex literalTarget = NO_STATE;
-        EpsilonSize epsilonSize = 0;
         std::array<StateIndex, MaxEpsilon> epsilon = { NO_STATE };
+        LiteralTestType literalTestType = LiteralTestType::VALUE;
+        EpsilonSize epsilonSize = 0;
     };
 
 
@@ -432,8 +514,14 @@ private:
         newMatcher.updateTransitions(a.size, a.size + b.size);
         newMatcher.pushStates(b);
         if(!newMatcher.tryAddEpsilon(0, a.size)) {
-            newMatcher.insertState(0, { {}, NO_STATE, 2, {1, a.size + 1} });
+            newMatcher.insertState(0, EpsilonState<V, 2>({1, a.size + 1}));
         }
         return newMatcher;
+    }
+
+
+    template <typename V, size_t N>
+    static constexpr State<V> EpsilonState(const std::array<StateIndex, N>& transitions) {
+        return State<V>(transitions);
     }
 };
